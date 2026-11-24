@@ -13,26 +13,14 @@
 #include <Wire.h>
 #include <cstdio>
 
-// ================================================================================
-// Team 19 Plant Sensor: WiFi + MQTT Cloud Telemetry
-// ================================================================================
-// Sends soil moisture, temperature, pressure to HiveMQ Cloud (free tier broker)
-//
-// Setup:
-//   1. Create account at HiveMQ Cloud (https://www.hivemq.cloud)
-//   2. Upload this firmware to ESP32
-//   3. At startup, type "PROVISION" in Serial Monitor (115200 baud)
-//   4. Enter WiFi SSID/password and HiveMQ credentials (once)
-//   5. Device stores credentials in NVS flash (never in source code)
-//   6. Runs continuously, sending data every PUBLISH_INTERVAL_MS
-//
-// See team_config.h for tunable parameters
-// See README.md for setup and troubleshooting
-// ================================================================================
-
-// ================================================================================
-// GLOBALS & STATE
-// ================================================================================
+#ifdef PLANT_REQUIRE_TLS_TIME
+#include <esp_sntp.h>
+#include <time.h>
+#ifndef CONFIG_MBEDTLS_HAVE_TIME_DATE
+#error "TLS date checking requires CONFIG_MBEDTLS_HAVE_TIME_DATE"
+#endif
+bool timeSynchronized = false;
+#endif
 
 Credentials creds;
 Preferences prefs;
@@ -54,18 +42,13 @@ uint32_t lastMqttTry = 0;
 uint32_t seqNo = 0;
 uint32_t pubOk = 0, pubFail = 0, reconnects = 0;
 
-// Soil moisture sensor
 const int SOIL_PIN = IoTPins::SOIL_MOISTURE_ADC;
-const int DRY_VALUE = SOIL_DRY_VALUE;      // from team_config.h
-const int WET_VALUE = SOIL_WET_VALUE;      // from team_config.h
+const int DRY_VALUE = SOIL_DRY_VALUE;
+const int WET_VALUE = SOIL_WET_VALUE;
 const int NUM_SAMPLES = 15;
 const float SMOOTHING_FACTOR = 0.25f;
 float smoothedMoisture = 0.0f;
 bool firstReading = true;
-
-// ================================================================================
-// SOIL MOISTURE: Median filter
-// ================================================================================
 
 int readFilteredMoisture() {
   int readings[NUM_SAMPLES];
@@ -84,10 +67,6 @@ int readFilteredMoisture() {
   }
   return readings[NUM_SAMPLES / 2];
 }
-
-// ================================================================================
-// CREDENTIALS: NVS (Preferences)
-// ================================================================================
 
 bool loadCredentials() {
   prefs.begin(NVS_NAMESPACE, true);
@@ -132,10 +111,6 @@ void printCredentials() {
   Serial.print("  MQTT password : ");
   Serial.println(iotMasked(creds.mqttPass));
 }
-
-// ================================================================================
-// MQTT
-// ================================================================================
 
 void configureMqtt() {
   net.setCACert(ISRG_ROOT_X1_PEM);
@@ -204,6 +179,12 @@ void maintainWiFi() {
   if (up && !wasUp) {
     Serial.print("Wi-Fi: connected, IP ");
     Serial.println(WiFi.localIP());
+#ifdef PLANT_REQUIRE_TLS_TIME
+    if (!timeSynchronized) {
+      Serial.println("Time: waiting for NTP before connecting to MQTT");
+      configTime(0, 0, "pool.ntp.org", "time.nist.gov");
+    }
+#endif
   }
   if (!up && wasUp)
     Serial.println("Wi-Fi: connection lost");
@@ -220,6 +201,18 @@ void maintainWiFi() {
 void maintainMqtt() {
   if (WiFi.status() != WL_CONNECTED || mqtt.connected())
     return;
+
+#ifdef PLANT_REQUIRE_TLS_TIME
+  if (!timeSynchronized && sntp_get_sync_status() == SNTP_SYNC_STATUS_COMPLETED) {
+    timeSynchronized = time(nullptr) >= 1735689600;  // 2025-01-01 UTC
+    if (timeSynchronized)
+      Serial.println("Time: synchronized; MQTT can connect");
+    else
+      Serial.println("Time: synchronized clock is invalid; waiting for a valid update");
+  }
+  if (!timeSynchronized)
+    return;
+#endif
 
   uint32_t now = millis();
   if (now - lastMqttTry < backoffMs)
@@ -246,7 +239,6 @@ bool publishTelemetry() {
   if (!mqtt.connected())
     return false;
 
-  // Read soil moisture
   int rawMoisture = readFilteredMoisture();
   float moisturePercent = 100.0f * (DRY_VALUE - rawMoisture) / (DRY_VALUE - WET_VALUE);
   moisturePercent = constrain(moisturePercent, 0.0f, 100.0f);
@@ -259,14 +251,12 @@ bool publishTelemetry() {
                        (1.0f - SMOOTHING_FACTOR) * smoothedMoisture;
   }
 
-  // Read temperature and pressure
   char temp[16] = "null", press[16] = "null";
   if (bmpOk) {
     snprintf(temp, sizeof temp, "%.2f", bmp.readTemperature());
     snprintf(press, sizeof press, "%.2f", bmp.readPressure() / 100.0f);
   }
 
-  // Build JSON payload: {seq, soil_pct, temp_c, press_hpa, raw_adc, rssi, uptime_s}
   char buf[256];
   snprintf(buf, sizeof buf,
            "{\"seq\":%u,\"soil_pct\":%.1f,\"temp_c\":%s,\"press_hpa\":%s,"
@@ -297,10 +287,6 @@ bool publishTelemetry() {
   }
   return result;
 }
-
-// ================================================================================
-// SERIAL CONSOLE
-// ================================================================================
 
 void printHelp() {
   Serial.println();
@@ -410,10 +396,6 @@ void pollConsole() {
   }
 }
 
-// ================================================================================
-// SETUP
-// ================================================================================
-
 void setup() {
   iotStartSerial("WiFi + MQTT + Plant Sensors");
   iotInitI2C();
@@ -423,11 +405,9 @@ void setup() {
   pinMode(SOIL_PIN, INPUT);
   analogReadResolution(12);
 
-  // Initialize BMP280
   bmpOk = bmp.begin(IoTPins::BMP280_ADDR);
   Serial.println(bmpOk ? "BMP280 OK at 0x76" : "BMP280 not found (temp/pressure disabled)");
 
-  // Generate unique client ID
   uint64_t chip = ESP.getEfuseMac();
   char idbuf[32];
   snprintf(idbuf, sizeof idbuf, "esp32-%s-%08lX", TEAM_ID, (unsigned long)(chip & 0xFFFFFFFF));
@@ -460,17 +440,12 @@ void setup() {
   iotDisplayLines("Plant Sensor", "Starting", "WiFi + MQTT");
 }
 
-// ================================================================================
-// LOOP
-// ================================================================================
-
 void loop() {
   pollConsole();
   maintainWiFi();
   maintainMqtt();
   mqtt.loop();
 
-  // Publish telemetry at regular intervals
   static uint32_t lastPub = 0;
   if (iotEvery(PUBLISH_INTERVAL_MS, lastPub)) {
     if (mqtt.connected()) {
@@ -481,7 +456,6 @@ void loop() {
     }
   }
 
-  // Update OLED display every 1 second
   static uint32_t lastDraw = 0;
   if (iotEvery(1000, lastDraw)) {
     char buf[128];

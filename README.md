@@ -65,8 +65,9 @@ setting. Disable local echo when entering passwords if possible.
 
 Credentials are saved in the board's NVS flash and persist across power
 cycles. They are entered at runtime, not placed in the source files. `STATUS`
-shows masked passwords but can reveal their first three characters, so redact
-them before sharing output. `FORGET` erases the saved credentials.
+masks passwords, but also displays the network name, broker hostname, and
+MQTT username; redact any sensitive details before sharing output. `FORGET`
+erases the saved credentials.
 
 ## Serial commands
 
@@ -106,10 +107,9 @@ different interval, change it in `include/team_config.h`, rebuild, and upload.
 For example, `1200000` is 20 minutes. The configured moisture thresholds are
 not currently used for alerts.
 
-The project requires `include/team_config.h` to build, so the repository needs
-a shared copy with settings. Each teammate can change calibration
-locally before uploading; review changes before committing to avoid replacing
-the shared settings with unintended device-specific values. Different calibration values
+The project requires `include/team_config.h` to build. Each teammate can change
+calibration locally before uploading; review changes before committing to avoid
+unintentionally replacing the shared settings. Different calibration values
 produce different firmware builds. Never commit Wi-Fi or MQTT credentials.
 
 ## MQTT data
@@ -189,9 +189,29 @@ measured; the firmware alone does not demonstrate a 72-hour pass.
 The firmware uses TLS on port 8883 and verifies the broker's certificate chain
 and hostname against ISRG Root X1. If the broker uses a different CA, the
 connection will fail; verify the broker's chain before changing the trusted CA.
-The current ESP32 framework was built without certificate validity-date checks,
-so expired or not-yet-valid certificates may be accepted. A framework with
-date checking and a reliable time source is needed for full TLS validation.
+The default build's ESP32 framework was built without certificate validity-date
+checks, so expired or not-yet-valid certificates may be accepted. Full TLS
+validation requires date checking and a reliable time source.
+
+An experimental `tls_dates` build enables certificate validity-date checks:
+
+```bash
+platformio run -e tls_dates
+# After reviewing the flash-layout warning below:
+platformio run -e tls_dates --target upload
+```
+
+It waits for an NTP time update before connecting to MQTT. If time sync fails,
+it does not connect; check that the network permits NTP (UDP port 123). NTP
+is unauthenticated, so an attacker who can manipulate time responses may
+still influence certificate-date validation. The build is not yet verified on
+the device; test a valid and an expired or not-yet-valid certificate before
+relying on it.
+
+The experimental build uses a different framework and writes a partition
+table. The generated table matches the normal build's table byte-for-byte, but
+backing up important data and being prepared to re-provision credentials is
+prudent before uploading. No eFuse settings are changed by this configuration.
 
 NVS persistence alone does not establish that the saved credentials are
 encrypted at rest. Keep the device physically secure and use a dedicated MQTT

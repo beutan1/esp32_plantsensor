@@ -38,10 +38,8 @@ inline bool iotEvery(uint32_t intervalMs, uint32_t& lastMs) {
 }
 
 // Mask sensitive data for console output
-inline String iotMasked(const String& s) {
-  if (s.length() <= 3)
-    return String("***");
-  return s.substring(0, 3) + String("***");
+inline String iotMasked(const String&) {
+  return String("***");
 }
 
 // Blocking readline on Serial with timeout
