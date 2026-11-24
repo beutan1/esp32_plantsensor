@@ -25,18 +25,16 @@
 // ============================================================================
 
 // Soil Moisture Calibration
-// These values should be measured after initial sensor testing
+// Measured for one sensor; recalibrate for other sensors
 // See README.md for calibration instructions
 
 // ADC reading when sensor is in AIR (dry)
-// Typical range: 2000-3000 (depends on your sensor)
 // Measure by: Hold sensor in air away from moisture, record raw_adc
-constexpr int SOIL_DRY_VALUE = 1120;  // TODO: Calibrate with your sensor
+constexpr int SOIL_DRY_VALUE = 2256;
 
 // ADC reading when sensor is in WATER (wet)
-// Typical range: 100-500 (depends on your sensor)
 // Measure by: Place the sensing section in water, keeping electronics dry
-constexpr int SOIL_WET_VALUE = 120;   // TODO: Calibrate with your sensor
+constexpr int SOIL_WET_VALUE = 1725;
 
 // Moisture percentage threshold for "dry" alert
 constexpr float MOISTURE_DRY_THRESHOLD = 30.0f;
@@ -132,8 +130,8 @@ DURING 72-HOUR TEST:
 
 SECURITY NOTES:
 1. Credentials entered at runtime (not in source code)
-2. TLS encryption enabled (net.setInsecure() for lab only)
-3. For production: Implement Lab 6 (certificate pinning)
+2. TLS verifies the broker against ISRG Root X1; see README.md for limitations
+3. Keep the device physically secure; NVS encryption is not configured here
 4. Each device has unique client ID based on ESP32 chip ID
 
 TROUBLESHOOTING:

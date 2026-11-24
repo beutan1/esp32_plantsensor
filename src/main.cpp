@@ -1,5 +1,6 @@
 
 #include "iot_common.h"
+#include "iot_ca_certs.h"
 #include "iot_display.h"
 #include "iot_provision.h"
 #include "team_config.h"
@@ -137,9 +138,7 @@ void printCredentials() {
 // ================================================================================
 
 void configureMqtt() {
-  // WARNING: TLS verification is intentionally disabled for lab/testing.
-  // For production, use proper CA certificates (see Lab 6).
-  net.setInsecure();
+  net.setCACert(ISRG_ROOT_X1_PEM);
   mqtt.setServer(creds.mqttHost.c_str(), MQTT_PORT);
   mqtt.setKeepAlive(MQTT_KEEPALIVE_S);
   mqtt.setSocketTimeout(5);
@@ -184,6 +183,14 @@ bool mqttConnect() {
   if (!mqtt.connect(clientId.c_str(), creds.mqttUser.c_str(),
                     creds.mqttPass.c_str(), TOPIC_STATUS.c_str(), 1, true,
                     "offline")) {
+    char error[128];
+    int code = net.lastError(error, sizeof error);
+    if (code != 0) {
+      Serial.print("TLS error ");
+      Serial.print(code);
+      Serial.print(": ");
+      Serial.println(error);
+    }
     return false;
   }
   mqtt.publish(TOPIC_STATUS.c_str(), "online", true);

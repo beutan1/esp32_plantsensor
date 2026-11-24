@@ -80,9 +80,9 @@ them before sharing output. `FORGET` erases the saved credentials.
 
 ## Calibration and configuration
 
-Settings are in `include/team_config.h`. The current soil calibration values
-are placeholders; each sensor should be measured before relying on its
-moisture percentage.
+Settings are in `include/team_config.h`. The current calibration values are
+2256 in air and 1725 in water, measured for one sensor. Each sensor should be
+measured before relying on its moisture percentage.
 
 1. Connect to MQTT and leave the sensor's sensing section dry and in air. Once
    the reading stabilizes, type `PUB` and record the `Raw ADC` value printed
@@ -107,9 +107,9 @@ For example, `1200000` is 20 minutes. The configured moisture thresholds are
 not currently used for alerts.
 
 The project requires `include/team_config.h` to build, so the repository needs
-a shared copy with placeholder settings. Each teammate can change calibration
+a shared copy with settings. Each teammate can change calibration
 locally before uploading; review changes before committing to avoid replacing
-the shared defaults with device-specific values. Different calibration values
+the shared settings with unintended device-specific values. Different calibration values
 produce different firmware builds. Never commit Wi-Fi or MQTT credentials.
 
 ## MQTT data
@@ -178,7 +178,7 @@ measured; the firmware alone does not demonstrate a 72-hour pass.
 | Unreadable serial output | Set the monitor to 115200 baud. |
 | Commands do not respond | Send LF or CRLF when pressing Enter. |
 | Wi-Fi is down | Check the SSID and password, signal, and network compatibility; try `PROVISION` again. |
-| MQTT timeout or connection failure | Check the broker hostname and whether the network permits outbound port 8883. |
+| MQTT timeout or connection failure | Check the broker hostname, TLS error output, broker certificate chain, and whether the network permits outbound port 8883. |
 | `BAD_CREDENTIALS` | Check the MQTT username and password, then re-provision. |
 | No telemetry in the web client | Subscribe to the correct broker and topic, check `STATUS`, then use `PUB`. |
 | `BMP280 not found` | Check power, wiring, and the sensor's I2C address (`0x76`). |
@@ -186,10 +186,17 @@ measured; the firmware alone does not demonstrate a 72-hour pass.
 
 ## Security
 
-The firmware uses TLS on port 8883 but currently calls `net.setInsecure()`,
-which disables broker certificate verification. This is not suitable for a
-production deployment. NVS persistence alone does not establish that the saved
-credentials are encrypted at rest; do not assume physical access is safe.
+The firmware uses TLS on port 8883 and verifies the broker's certificate chain
+and hostname against ISRG Root X1. If the broker uses a different CA, the
+connection will fail; verify the broker's chain before changing the trusted CA.
+The current ESP32 framework was built without certificate validity-date checks,
+so expired or not-yet-valid certificates may be accepted. A framework with
+date checking and a reliable time source is needed for full TLS validation.
+
+NVS persistence alone does not establish that the saved credentials are
+encrypted at rest. Keep the device physically secure and use a dedicated MQTT
+account restricted to the required topics. Hardware flash/NVS encryption has
+not been configured or verified.
 
 ## Project files
 
