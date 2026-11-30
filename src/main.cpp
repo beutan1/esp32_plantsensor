@@ -3,6 +3,7 @@
 #include "iot_ca_certs.h"
 #include "iot_display.h"
 #include "iot_provision.h"
+#include "soil_state.h"
 #include "team_config.h"
 #include <Adafruit_BMP280.h>
 #include <Arduino.h>
@@ -12,6 +13,7 @@
 #include <WiFiClientSecure.h>
 #include <Wire.h>
 #include <cstdio>
+#include <cmath>
 
 #ifdef PLANT_REQUIRE_TLS_TIME
 #include <esp_sntp.h>
@@ -49,6 +51,16 @@ const int NUM_SAMPLES = 15;
 const float SMOOTHING_FACTOR = 0.25f;
 float smoothedMoisture = 0.0f;
 bool firstReading = true;
+int rawMoisture = 0;
+float temperatureC = NAN, pressureHpa = NAN;
+SoilState soilState = SoilState::Normal;
+
+static_assert(SOIL_DRY_VALUE != SOIL_WET_VALUE, "Soil calibration endpoints must differ");
+static_assert(MOISTURE_DRY_THRESHOLD >= 0 && MOISTURE_WET_THRESHOLD <= 100 &&
+              MOISTURE_DRY_THRESHOLD < MOISTURE_WET_THRESHOLD &&
+              MOISTURE_HYSTERESIS > 0 &&
+              MOISTURE_HYSTERESIS < MOISTURE_WET_THRESHOLD - MOISTURE_DRY_THRESHOLD,
+              "Invalid soil alert thresholds");
 
 int readFilteredMoisture() {
   int readings[NUM_SAMPLES];
@@ -113,7 +125,7 @@ void printCredentials() {
 }
 
 void configureMqtt() {
-  net.setCACert(ISRG_ROOT_X1_PEM);
+  net.setCACert(DIGICERT_GLOBAL_ROOT_G2_PEM);
   mqtt.setServer(creds.mqttHost.c_str(), MQTT_PORT);
   mqtt.setKeepAlive(MQTT_KEEPALIVE_S);
   mqtt.setSocketTimeout(5);
@@ -235,11 +247,8 @@ void maintainMqtt() {
   }
 }
 
-bool publishTelemetry() {
-  if (!mqtt.connected())
-    return false;
-
-  int rawMoisture = readFilteredMoisture();
+void sampleSensors() {
+  rawMoisture = readFilteredMoisture();
   float moisturePercent = 100.0f * (DRY_VALUE - rawMoisture) / (DRY_VALUE - WET_VALUE);
   moisturePercent = constrain(moisturePercent, 0.0f, 100.0f);
 
@@ -251,17 +260,37 @@ bool publishTelemetry() {
                        (1.0f - SMOOTHING_FACTOR) * smoothedMoisture;
   }
 
-  char temp[16] = "null", press[16] = "null";
-  if (bmpOk) {
-    snprintf(temp, sizeof temp, "%.2f", bmp.readTemperature());
-    snprintf(press, sizeof press, "%.2f", bmp.readPressure() / 100.0f);
+  SoilState previous = soilState;
+  soilState = nextSoilState(soilState, smoothedMoisture, MOISTURE_DRY_THRESHOLD,
+                            MOISTURE_WET_THRESHOLD, MOISTURE_HYSTERESIS);
+  digitalWrite(IoTPins::LED_1, soilState == SoilState::Dry ? HIGH : LOW);
+  digitalWrite(IoTPins::LED_2, soilState == SoilState::Wet ? HIGH : LOW);
+  digitalWrite(IoTPins::LED_3, soilState == SoilState::Normal ? HIGH : LOW);
+  if (soilState != previous) {
+    Serial.print("Soil state: ");
+    Serial.println(soilStateText(soilState));
+    if (soilState != SoilState::Normal)
+      tone(IoTPins::BUZZER, 2000, 200);
   }
+  temperatureC = bmpOk ? bmp.readTemperature() : NAN;
+  pressureHpa = bmpOk ? bmp.readPressure() / 100.0f : NAN;
+}
+
+bool publishTelemetry() {
+  if (!mqtt.connected())
+    return false;
+
+  char temp[16] = "null", press[16] = "null";
+  if (std::isfinite(temperatureC))
+    snprintf(temp, sizeof temp, "%.2f", temperatureC);
+  if (std::isfinite(pressureHpa))
+    snprintf(press, sizeof press, "%.2f", pressureHpa);
 
   char buf[256];
   snprintf(buf, sizeof buf,
            "{\"seq\":%u,\"soil_pct\":%.1f,\"temp_c\":%s,\"press_hpa\":%s,"
-           "\"raw_adc\":%d,\"rssi\":%d,\"uptime_s\":%lu}",
-           ++seqNo, smoothedMoisture, temp, press, rawMoisture, WiFi.RSSI(),
+           "\"raw_adc\":%d,\"soil_state\":\"%s\",\"rssi\":%d,\"uptime_s\":%lu}",
+           ++seqNo, smoothedMoisture, temp, press, rawMoisture, soilStateText(soilState), WiFi.RSSI(),
            millis() / 1000);
 
   bool result = mqtt.publish(TOPIC_TELEMETRY.c_str(), buf, false);
@@ -273,7 +302,7 @@ bool publishTelemetry() {
     Serial.print(smoothedMoisture, 1);
     Serial.print(" %  |  Raw ADC: ");
     Serial.println(rawMoisture);
-    if (bmpOk) {
+    if (std::isfinite(temperatureC) && std::isfinite(pressureHpa)) {
       Serial.print("  Temperature: ");
       Serial.print(temp);
       Serial.print(" C  |  Pressure: ");
@@ -322,7 +351,7 @@ void printStatus() {
   Serial.println(" ms");
   Serial.print("  Smoothed moisture: ");
   if (firstReading) {
-    Serial.println("not yet sampled (use PUB when MQTT is connected)");
+    Serial.println("not yet sampled");
   } else {
     Serial.print(smoothedMoisture, 1);
     Serial.println(" %");
@@ -356,6 +385,7 @@ void handleCommand(String line) {
       Serial.println("ERR not connected to MQTT broker");
       return;
     }
+    sampleSensors();
     if (publishTelemetry())
       pubOk++;
     else
@@ -405,6 +435,16 @@ void setup() {
   pinMode(SOIL_PIN, INPUT);
   analogReadResolution(12);
 
+  // Initialize LEDs and buzzer
+  pinMode(IoTPins::LED_1, OUTPUT);    // Red - dry alert
+  pinMode(IoTPins::LED_2, OUTPUT);    // Yellow - wet alert
+  pinMode(IoTPins::LED_3, OUTPUT);    // Green - healthy
+  pinMode(IoTPins::BUZZER, OUTPUT);   // Buzzer
+  digitalWrite(IoTPins::LED_1, LOW);
+  digitalWrite(IoTPins::LED_2, LOW);
+  digitalWrite(IoTPins::LED_3, LOW);
+  digitalWrite(IoTPins::BUZZER, LOW);
+
   bmpOk = bmp.begin(IoTPins::BMP280_ADDR);
   Serial.println(bmpOk ? "BMP280 OK at 0x76" : "BMP280 not found (temp/pressure disabled)");
 
@@ -435,6 +475,7 @@ void setup() {
 
   WiFi.mode(WIFI_STA);
   configureMqtt();
+  sampleSensors();
   printHelp();
 
   iotDisplayLines("Plant Sensor", "Starting", "WiFi + MQTT");
@@ -445,6 +486,10 @@ void loop() {
   maintainWiFi();
   maintainMqtt();
   mqtt.loop();
+
+  static uint32_t lastSample = millis();
+  if (iotEvery(SENSOR_INTERVAL_MS, lastSample))
+    sampleSensors();
 
   static uint32_t lastPub = 0;
   if (iotEvery(PUBLISH_INTERVAL_MS, lastPub)) {
@@ -457,17 +502,24 @@ void loop() {
   }
 
   static uint32_t lastDraw = 0;
-  if (iotEvery(1000, lastDraw)) {
-    char buf[128];
+  if (iotEvery(DISPLAY_UPDATE_MS, lastDraw)) {
     const bool wifiConnected = (WiFi.status() == WL_CONNECTED);
     const bool mqttConnected = mqtt.connected();
-
-    snprintf(buf, sizeof buf, "Plant %s", TEAM_ID);
-    iotDisplayLines(
-        buf,
-        wifiConnected ? String("WiFi OK " + String((int)WiFi.RSSI()) + " dBm").c_str() : "WiFi: down",
-        mqttConnected ? "MQTT: online" : "MQTT: retrying",
-        bmpOk ? String(String(bmp.readTemperature(), 1) + "C  " + String((unsigned long)pubOk)).c_str() : "no BMP280"
-    );
+    display.clearDisplay();
+    display.setTextSize(1);
+    display.setCursor(0, 0);
+    display.printf("Plant %s  %s\n", TEAM_ID, soilStateText(soilState));
+    display.printf("Soil: %.1f%% ADC:%d\n", smoothedMoisture, rawMoisture);
+    if (std::isfinite(temperatureC))
+      display.printf("Temp: %.1f C\n", temperatureC);
+    else
+      display.println("Temp: unavailable");
+    if (std::isfinite(pressureHpa))
+      display.printf("Press: %.1f hPa\n", pressureHpa);
+    else
+      display.println("Press: unavailable");
+    display.printf("WiFi:%s MQTT:%s\n", wifiConnected ? "OK" : "down",
+                   mqttConnected ? "OK" : "down");
+    display.display();
   }
 }

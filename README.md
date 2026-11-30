@@ -8,8 +8,9 @@ information on an OLED display.
 Soil sensor + BMP280 -> ESP32 -> Wi-Fi -> MQTT broker -> web client or Node-RED
 ```
 
-We use HiveMQ Cloud as the broker. The firmware connects to the broker entered
-during provisioning; it does not create a HiveMQ account or deploy Node-RED.
+The configured broker hostname in this team's current setup is an EMQX Cloud
+endpoint. The firmware connects to the broker entered during provisioning; it
+does not create a broker account or deploy Node-RED.
 
 ## Hardware
 
@@ -17,6 +18,7 @@ during provisioning; it does not create a HiveMQ account or deploy Node-RED.
 - Analog soil moisture sensor
 - BMP280 temperature and pressure sensor
 - 128x64 SSD1306 SPI OLED display
+- LEDs and a passive buzzer, using the pins in `include/iot_pins.h`
 - USB cable and a stable USB power supply
 - A compatible Wi-Fi network and MQTT broker credentials
 
@@ -28,6 +30,8 @@ The firmware uses the following pins, defined in `include/iot_pins.h`:
 | BMP280 | SDA / SCL | GPIO 21 / 22 |
 | SPI OLED | SCK / MOSI | GPIO 18 / 23 |
 | SPI OLED | CS / DC / RESET | GPIO 5 / 16 / 17 |
+| Red / yellow / green LEDs | Signal | GPIO 2 / 4 / 15 |
+| Passive buzzer | Signal | GPIO 27 |
 
 Connect the components' grounds to ESP32 ground and check the power
 requirements of the actual modules. The soil sensor's analog output must not
@@ -38,7 +42,7 @@ address `0x76`.
 
 1. Install [PlatformIO](https://platformio.org/) and open this project. The
    dependencies are listed in `platformio.ini`.
-2. Set up a HiveMQ Cloud cluster, or obtain the team's broker hostname, MQTT
+2. Obtain the team's EMQX Cloud broker hostname, MQTT
    username, and password. Each device also needs its Wi-Fi credentials.
 3. Connect the ESP32 by USB and, from the project directory, run:
 
@@ -55,7 +59,8 @@ address `0x76`.
    not a dashboard URL. Provisioning prompts wait up to 30 seconds for each
    response.
 6. Type `STATUS` and check for `Wi-Fi: connected` and `MQTT : 0 CONNECTED`.
-   Subscribe to `plant/T19/telemetry` in the HiveMQ Web Client, then type
+   Subscribe to `plant/T19/telemetry` in an MQTT client connected to the same
+   broker, then type
    `PUB` to send a reading immediately. Seeing the message in the subscriber
    confirms that it arrived.
 
@@ -98,14 +103,33 @@ measured before relying on its moisture percentage.
    several publishes to settle. Check the sensor in actual soil as well:
    air and water are reference points, not guaranteed plant-soil percentages.
 
-The firmware maps the dry and wet values to 0% and 100%, clamps the result,
-and applies smoothing. If readings are unstable, check the wiring and repeat
-the measurements.
+The firmware maps the dry and wet references to 0% and 100%, clamps the
+result, and applies smoothing. This is a relative sensor scale, not a measured
+volumetric water percentage. If readings are unstable, check the wiring and
+repeat the measurements. Calibrate thresholds using the actual plant and soil:
+record readings at the point when the plant needs water and after the soil
+has been watered and allowed to settle. The defaults are placeholders, not
+validated recommendations for a particular plant.
+
+The device samples independently of MQTT, at `SENSOR_INTERVAL_MS` (default
+60 seconds), and shows the latest soil percentage, filtered raw ADC,
+temperature, pressure, soil state and connectivity on the OLED. The soil
+state uses the smoothed percentage. Below the dry threshold (default 30) it
+signals `dry` with the red LED; above the wet threshold (default 70) it
+signals `wet` with the yellow LED. Otherwise it indicates `normal` with the
+green LED. The passive buzzer briefly sounds when entering dry or wet. After
+entering dry, the reading must reach 35 to clear it; after entering wet, it
+must fall to 65. The 5-point hysteresis and both thresholds are configurable
+in `include/team_config.h`. Smoothing and the sampling interval delay state
+changes. Extreme values or a disconnected sensor cannot reliably be detected
+by this algorithm, so check the plant and sensor rather than relying solely on
+the indicator.
 
 `PUBLISH_INTERVAL_MS` currently defaults to `60000` (60 seconds). To use a
 different interval, change it in `include/team_config.h`, rebuild, and upload.
-For example, `1200000` is 20 minutes. The configured moisture thresholds are
-not currently used for alerts.
+For example, `1200000` is 20 minutes. Sampling and alert evaluation continue
+at the separate sensor interval during network outages; `PUB` takes an
+additional sample before publishing when connected.
 
 The project requires `include/team_config.h` to build. Each teammate can change
 calibration locally before uploading; review changes before committing to avoid
@@ -130,14 +154,15 @@ Example telemetry:
   "temp_c": 23.4,
   "press_hpa": 1012.60,
   "raw_adc": 2048,
+  "soil_state": "normal",
   "rssi": -61,
   "uptime_s": 2520
 }
 ```
 
 `raw_adc` is the filtered sensor reading, `rssi` is Wi-Fi signal strength in
-dBm, and `uptime_s` is time since boot. Temperature and pressure are `null`
-if the BMP280 is not detected.
+dBm, and `uptime_s` is time since boot. `soil_state` is `dry`, `normal`, or
+`wet`. Temperature and pressure are `null` when unavailable.
 
 The firmware attempts to publish on the configured interval when MQTT is
 connected. It skips scheduled readings while disconnected; they are not
@@ -153,9 +178,56 @@ individual devices.
 
 ## Monitoring and the 72-hour test
 
-The HiveMQ Web Client can subscribe to `plant/T19/#` to inspect live messages.
-An existing Node-RED deployment can also subscribe to the same broker and
-topic; it is not required for the ESP32 to publish.
+An MQTT client or Node-RED flow connected to the same EMQX Cloud broker can
+subscribe to `plant/T19/#` to inspect live messages. It is not required for
+the ESP32 to publish.
+
+### Node-RED dashboard on this Mac
+
+The provided `plant-dashboard-flow.json` is an importable flow for this Mac's
+existing FlowFuse Dashboard 2.0 installation. It reuses the existing
+`IoT@UCI` dashboard base, theme, and EMQX broker configuration; the broker
+configuration is currently named `HiveMQ Cloud` in Node-RED despite pointing
+to EMQX. It adds a separate Plant monitor page without replacing the Lab 5
+flow.
+
+1. In Terminal, create the initial history file so the first history load
+   does not report a missing file:
+   ```bash
+   touch "$HOME/.node-red/plant-telemetry.jsonl"
+   ```
+2. Open `http://localhost:1880`, choose menu > Import, select
+   `plant-dashboard-flow.json`, and import it. Check both Plant monitor MQTT
+   input nodes use your existing EMQX broker on port 8883 with TLS and server
+   verification enabled. Configure credentials in Node-RED if required; do not
+   put them into the flow file.
+3. Deploy, then open `http://localhost:1880/dashboard/plant`. Type `PUB` on
+   the ESP32 serial monitor, and verify the readings, state, last-received
+   time, and graph. The broker-reported status can be delayed or stale; check
+   the last-received time too.
+4. Confirm a new line appears in
+   `~/.node-red/plant-telemetry.jsonl`. The flow appends telemetry and status
+   with UTC receive timestamps and reloads the last 72 hours into the
+   moisture chart on deployment or restart. The chart is for visualization;
+   the JSONL file is the record. Check Node-RED's debug sidebar for file or
+   parsing errors. The file grows without automatic rotation.
+
+The logger records messages **received by Node-RED**, not all device
+attempts. MQTT QoS 0 cannot guarantee delivery, and Node-RED or network
+outages can create gaps that the device does not replay. Keep the Mac powered
+and awake with Node-RED running for the whole test, and record its outages
+separately. Check storage and logging before starting. The separate
+`mqtt_logger.py` is an earlier unverified draft; do not use it for the test
+or put passwords in it.
+
+For phone access, the dashboard host must remain on and reachable. Same-LAN
+access uses `http://<Mac-IP>:1880/dashboard/plant`, if the network permits
+device-to-device traffic. For access away from home, use a private VPN such as
+Tailscale on both the Mac and phone, then use the Mac's VPN address. Test it
+from cellular data before the run. Do not port-forward Node-RED or expose its
+editor/dashboard directly to the internet; restrict VPN membership and set up
+appropriate Node-RED authentication. The current local Node-RED listener may
+also be reachable by other devices on the apartment network.
 
 For a reliability test, set up a subscriber that stays connected and saves
 readings for the full test, such as a Node-RED flow writing to a database or
@@ -187,8 +259,10 @@ measured; the firmware alone does not demonstrate a 72-hour pass.
 ## Security
 
 The firmware uses TLS on port 8883 and verifies the broker's certificate chain
-and hostname against ISRG Root X1. If the broker uses a different CA, the
-connection will fail; verify the broker's chain before changing the trusted CA.
+and hostname against DigiCert Global Root G2, which signs the current EMQX
+Cloud broker certificate chain. If the broker changes its certificate
+authority, the connection will fail; verify the broker's chain before changing
+the trusted CA.
 The default build's ESP32 framework was built without certificate validity-date
 checks, so expired or not-yet-valid certificates may be accepted. Full TLS
 validation requires date checking and a reliable time source.

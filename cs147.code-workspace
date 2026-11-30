@@ -1,0 +1,20 @@
+{
+	"folders": [
+		{
+			"path": "../.."
+		},
+		{
+			"name": "esp32_plantsensor",
+			"path": "esp32_plantsensor"
+		},
+		{
+			"name": "esp32_plantsensor",
+			"path": "."
+		},
+		{
+			"name": "Activity8_Signed_starter",
+			"path": "../../activities/Activity8_Signed_starter"
+		}
+	],
+	"settings": {}
+}

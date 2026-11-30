@@ -6,10 +6,12 @@
 constexpr int SOIL_DRY_VALUE = 2256;
 constexpr int SOIL_WET_VALUE = 1725;
 
-// Reserved for future alerts; the firmware does not use these thresholds yet.
+// Soil moisture alert thresholds.
 constexpr float MOISTURE_DRY_THRESHOLD = 30.0f;
 constexpr float MOISTURE_WET_THRESHOLD = 70.0f;
+constexpr float MOISTURE_HYSTERESIS = 5.0f;
 
+constexpr uint32_t SENSOR_INTERVAL_MS = 60000;
 // Milliseconds between publish attempts.
 constexpr uint32_t PUBLISH_INTERVAL_MS = 60000;
 
