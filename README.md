@@ -216,9 +216,63 @@ The logger records messages **received by Node-RED**, not all device
 attempts. MQTT QoS 0 cannot guarantee delivery, and Node-RED or network
 outages can create gaps that the device does not replay. Keep the Mac powered
 and awake with Node-RED running for the whole test, and record its outages
-separately. Check storage and logging before starting. The separate
-`mqtt_logger.py` is an earlier unverified draft; do not use it for the test
-or put passwords in it.
+separately. Check storage and logging before starting.
+
+### Railway-hosted dashboard
+
+`plant-dashboard-railway-flow.json` is a separate import for the Railway
+Node-RED template with a persistent volume mounted at `/data`. Install
+`@flowfuse/node-red-dashboard`, import the flow into a new tab, and enter the
+EMQX username and password in the shared MQTT broker configuration. The flow
+uses TLS with server certificate verification and writes received telemetry
+and status to `/data/plant-telemetry.jsonl`.
+
+Protect both the editor and dashboard before deployment. For the selected
+Railway template, set `NODE_RED_HTTP_NODE_AUTH=true` in the service variables
+and redeploy. Verify access from a private browser session, including the
+dashboard and its live updates. Do not share credentials or export them in
+flow files. The hosted flow has not yet been verified against the live broker
+or for 72 hours.
+
+Before the test, verify new records on the volume, restart the service and
+confirm history survives, test access from a phone, and check remaining
+Railway credit and network restrictions. Download a backup of the log. Trial
+or free-tier limits can stop the service; MQTT QoS 0 messages missed while
+it is offline will not be replayed.
+
+### Optional Python MQTT logger
+
+The separate `mqtt_logger.py` reads `secrets.env` in the project directory.
+The file is ignored by Git; do not commit or share it. Create it locally with
+the following keys (replace the placeholders with your own values):
+
+```dotenv
+BROKER=your-emqx-hostname
+PORT=8883
+USERNAME=your-mqtt-username
+PASSWORD=your-mqtt-password
+TOPIC=plant/T19/telemetry
+LOGFILE=t19_telemetry.jsonl
+```
+
+Quote values containing spaces or `#`. `PORT`, `TOPIC`, and `LOGFILE` are
+optional; the shown values are defaults. Relative log paths are resolved
+against the project directory. Install the dependencies and run:
+
+```bash
+python3 -m pip install -r requirements-logger.txt
+python3 mqtt_logger.py
+```
+
+The logger verifies TLS using the host's trusted CAs and appends JSON Lines
+with UTC receive times, raw message payloads, and connection events. The log
+can contain sensor data and is not automatically ignored by Git; keep it
+private and avoid committing it. It records only what the subscriber receives,
+not messages missed while it or the network is offline. It has not been
+verified against the team's live broker or for 72 hours. If it runs on your
+Mac, it stops recording when your Mac sleeps or leaves the network; use an
+always-on host and verify reconnect, storage, and restart behavior before a
+reliability run.
 
 For phone access, the dashboard host must remain on and reachable. Same-LAN
 access uses `http://<Mac-IP>:1880/dashboard/plant`, if the network permits
