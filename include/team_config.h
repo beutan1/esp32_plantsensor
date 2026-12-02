@@ -3,8 +3,8 @@
 #define TEAM_ID "T19"
 
 // Soil sensor calibration for one device; see README.md to recalibrate.
-constexpr int SOIL_DRY_VALUE = 2256;
-constexpr int SOIL_WET_VALUE = 1725;
+constexpr int SOIL_DRY_VALUE = 2521;
+constexpr int SOIL_WET_VALUE = 1554;
 
 // Soil moisture alert thresholds.
 constexpr float MOISTURE_DRY_THRESHOLD = 30.0f;

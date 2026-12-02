@@ -87,7 +87,7 @@ erases the saved credentials.
 ## Calibration and configuration
 
 Settings are in `include/team_config.h`. The current calibration values are
-2256 in air and 1725 in water, measured for one sensor. Each sensor should be
+2521 in air and 1554 in water, measured for one sensor. Each sensor should be
 measured before relying on its moisture percentage.
 
 1. Connect to MQTT and leave the sensor's sensing section dry and in air. Once
@@ -230,6 +230,8 @@ Node-RED template with a persistent volume mounted at `/data`. Install
 EMQX username and password in the shared MQTT broker configuration. The flow
 uses TLS with server certificate verification and writes received telemetry
 and status to `/data/plant-telemetry.jsonl`.
+The dashboard's Last received field uses Pacific Time (PST or PDT); the
+stored receive timestamps remain UTC.
 
 Protect both the editor and dashboard before deployment. For the selected
 Railway template, set `NODE_RED_HTTP_NODE_AUTH=true` in the service variables
@@ -265,6 +267,74 @@ Unreserved ntfy topics are public: anyone who learns the topic can read and
 send messages. Use a random topic, send only generic information, and do not
 rely on the topic name as authentication. Test the sensor calibration before
 using moisture notifications.
+
+c#### Optional alert event log
+
+Import `plant-alert-event-log-flow.json` into a **new tab** in the Railway
+Node-RED editor. It does not replace the existing dashboard or ntfy flow.
+Connect link-out nodes to its inputs as follows:
+
+1. In **Plant monitor**, edit the existing link-out connected to **Plant
+   telemetry** and add **Log soil state input** to its links, leaving the
+   existing **Dry alert input** link selected.
+2. In **Plant phone alerts**, connect the first output of **Dry alert and
+   four-hour reminders** to a new link-out targeting **Log notification
+   attempt input**. Keep the existing wire to **Send generic ntfy
+   notification**.
+3. Connect the output of **Send generic ntfy notification** to another
+   link-out targeting **Log notification result input**. Keep the existing
+   wire to **Check delivery request**.
+4. Connect the output of **Alert errors** to another link-out targeting **Log
+   alert error input**. Keep the existing debug wire. Deploy the changes.
+
+The flow appends UTC-timestamped JSON lines to
+`/data/plant-alert-events.jsonl` on the Railway volume. It records the first
+observed soil state after deployment, subsequent observed state changes,
+notification request starts, HTTP acceptance or failure, and alert-flow
+errors. An accepted request is not proof of phone delivery; the phone must be
+checked separately. Error details remain in the Node-RED debug sidebar and
+service logs. The event file excludes the ntfy topic and message.
+
+States are observed from received telemetry, not a complete record of device
+activity during MQTT or Node-RED outages. A restart can produce another
+initial observation. Event logging begins only after import, wiring, and
+deployment; it cannot reconstruct earlier events. If the event file cannot
+be written, the event-log error appears in the debug sidebar and service
+logs. Verify records and persistence before the unattended run.
+
+#### Optional Railway diagnostics
+
+Import `plant-diagnostics-flow.json` into a new tab; do not replace the
+existing flows. Add **Log diagnostic error input** as a target of link-out
+nodes connected to each of these existing catch nodes, keeping their existing
+wires and link targets:
+
+- **Plant monitor**: **Report dashboard and file errors**.
+- **Plant phone alerts**: **Alert errors**.
+- **Plant alert event log**: **Event log errors**.
+
+In **Plant monitor**, add a `status` node and configure it to report only the
+**Plant telemetry** MQTT input node. Connect the status node to a link-out
+targeting **Log MQTT status input**. Deploy. To test, disconnect and reconnect
+the Node-RED MQTT broker or restart the Railway service before the official
+run, then check the diagnostic file for a connection event. A restart may not
+record the preceding disconnect. Do not interrupt the official run just to
+test.
+
+`/data/plant-diagnostics.jsonl` contains UTC-timestamped catch-node errors and
+MQTT input connection status changes observed by Node-RED. Errors include the
+source node ID/type, recognized system error codes, and selected known-safe
+reasons; arbitrary error text, message payloads, and ntfy topic names are not
+stored. Detailed errors may appear in the debug sidebar and service logs;
+review them for sensitive information before sharing. Check that the volume
+file actually receives entries. A successful file write does not prove that
+all errors were captured.
+
+The status node observes the Node-RED MQTT connection, not the ESP32's Wi-Fi
+connection. Events while Node-RED is stopped, ESP32 serial errors, and MQTT
+messages lost before receipt are not captured. If the diagnostic file itself
+cannot be written, the flow reports the error in Node-RED's debug sidebar and
+service logs; it cannot reliably write that failure to the same volume.
 
 ### Optional Python MQTT logger
 

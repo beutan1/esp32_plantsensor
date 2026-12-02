@@ -164,7 +164,7 @@
     "type": "function",
     "z": "plant19flow01",
     "name": "Format readings",
-    "func": "let p = msg.payload;\ntry { if (typeof p === 'string') p = JSON.parse(p); } catch (e) { node.error('Invalid telemetry JSON', msg); return null; }\nif (!p || typeof p.soil_pct !== 'number' || typeof p.raw_adc !== 'number') { node.error('Telemetry missing soil_pct or raw_adc', msg); return null; }\nconst received = Date.now();\nconst display = {payload: {...p, soil_state: p.soil_state || 'Unknown (update firmware)', temp_c: p.temp_c ?? 'Unavailable', press_hpa: p.press_hpa ?? 'Unavailable'}, received_at: new Date(received).toLocaleString()};\nconst point = {topic: 'Moisture', payload: p.soil_pct, timestamp: received};\nreturn [display, point];",
+    "func": "let p = msg.payload;\ntry { if (typeof p === 'string') p = JSON.parse(p); } catch (e) { node.error('Invalid telemetry JSON', msg); return null; }\nif (!p || typeof p.soil_pct !== 'number' || typeof p.raw_adc !== 'number') { node.error('Telemetry missing soil_pct or raw_adc', msg); return null; }\nconst received = Date.now();\nconst display = {payload: {...p, soil_state: p.soil_state || 'Unknown (update firmware)', temp_c: p.temp_c ?? 'Unavailable', press_hpa: p.press_hpa ?? 'Unavailable'}, received_at: new Date(received).toLocaleString('en-US', {timeZone: 'America/Los_Angeles', timeZoneName: 'short'})};\nconst point = {topic: 'Moisture', payload: p.soil_pct, timestamp: received};\nreturn [display, point];",
     "outputs": 2,
     "timeout": 0,
     "noerr": 0,
