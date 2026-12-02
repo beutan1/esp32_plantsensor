@@ -3,7 +3,7 @@
 
 import json
 import sys
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 from pathlib import Path
 
 import paho.mqtt.client as mqtt
@@ -40,8 +40,9 @@ def load_config(path=SECRETS_FILE):
 
 
 def write_record(logfile, event, **fields):
+    PST = timezone(timedelta(hours=-8), "PST")
     record = {
-        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "timestamp": datetime.now(PST).isoformat(),
         "event": event,
         **fields,
     }

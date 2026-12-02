@@ -240,6 +240,28 @@ Railway credit and network restrictions. Download a backup of the log. Trial
 or free-tier limits can stop the service; MQTT QoS 0 messages missed while
 it is offline will not be replayed.
 
+#### Optional ntfy phone alerts
+
+The separate `plant-ntfy-alert-flow.json` can be imported into the Railway
+Node-RED editor. Set the service variable `NTFY_TOPIC` to the topic name (not
+the URL), and apply the Railway changes. Add a link-out node connected to the
+existing Plant telemetry MQTT node, and configure it to link to **Dry alert
+input** in the imported flow. Deploy the Node-RED changes.
+
+The flow sends a generic notification when it receives a dry state and
+reminders after four hours while dry readings continue. It saves alert state to
+`/data/plant-ntfy-state.jsonl` and retries failed requests after five minutes
+when another reading arrives. Errors appear in the debug sidebar and service
+logs. A successful ntfy request does not guarantee phone delivery. Outages can
+delay or miss alerts, and a crash between sending and saving state can cause a
+duplicate. Check the phone, service logs, and restart behavior before relying
+on the flow.
+
+Unreserved ntfy topics are public: anyone who learns the topic can read and
+send messages. Use a random topic, send only generic information, and do not
+rely on the topic name as authentication. Test the sensor calibration before
+using moisture notifications.
+
 ### Optional Python MQTT logger
 
 The separate `mqtt_logger.py` reads `secrets.env` in the project directory.
