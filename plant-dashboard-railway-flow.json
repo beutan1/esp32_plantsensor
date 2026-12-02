@@ -426,7 +426,7 @@
     "type": "function",
     "z": "plant19flow01",
     "name": "Clear chart before replay",
-    "func": "return [{payload: []}, {payload: \"\"}];",
+    "func": "return [{payload: [], ui_update: {chartOptions: {grid: {bottom: 70}, xAxis: {minInterval: 60000}, dataZoom: [{type: 'slider', xAxisIndex: 0, bottom: 15, height: 18, minValueSpan: 60000}, {type: 'inside', xAxisIndex: 0, minValueSpan: 60000}]}}}, {payload: \"\"}];",
     "outputs": 2,
     "timeout": 0,
     "noerr": 0,

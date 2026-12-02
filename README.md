@@ -209,8 +209,12 @@ flow.
    `~/.node-red/plant-telemetry.jsonl`. The flow appends telemetry and status
    with UTC receive timestamps and reloads the last 72 hours into the
    moisture chart on deployment or restart. The chart is for visualization;
-   the JSONL file is the record. Check Node-RED's debug sidebar for file or
-   parsing errors. The file grows without automatic rotation.
+   the JSONL file is the record. Use the slider below the chart to select a
+   time range, or use the mouse wheel over the chart to zoom. The closest
+   zoom spans one minute; time labels use minute intervals when zoomed in
+   sufficiently. Expand the slider to show the full range. Check Node-RED's
+   debug sidebar for file or parsing errors. The file grows without automatic
+   rotation.
 
 The logger records messages **received by Node-RED**, not all device
 attempts. MQTT QoS 0 cannot guarantee delivery, and Node-RED or network
