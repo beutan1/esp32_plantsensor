@@ -268,7 +268,7 @@ send messages. Use a random topic, send only generic information, and do not
 rely on the topic name as authentication. Test the sensor calibration before
 using moisture notifications.
 
-c#### Optional alert event log
+#### Optional alert event log
 
 Import `plant-alert-event-log-flow.json` into a **new tab** in the Railway
 Node-RED editor. It does not replace the existing dashboard or ntfy flow.
