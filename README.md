@@ -125,11 +125,14 @@ changes. Extreme values or a disconnected sensor cannot reliably be detected
 by this algorithm, so check the plant and sensor rather than relying solely on
 the indicator.
 
-`PUBLISH_INTERVAL_MS` currently defaults to `60000` (60 seconds). To use a
+`PUBLISH_INTERVAL_MS` currently defaults to `300000` (5 minutes). To use a
 different interval, change it in `include/team_config.h`, rebuild, and upload.
 For example, `1200000` is 20 minutes. Sampling and alert evaluation continue
 at the separate sensor interval during network outages; `PUB` takes an
 additional sample before publishing when connected.
+Phone alerts depend on received telemetry and can therefore lag a local
+state change by roughly one publish interval, plus smoothing and network
+delays. Changing the interval does not switch off the soil sensor's power.
 
 The project requires `include/team_config.h` to build. Each teammate can change
 calibration locally before uploading; review changes before committing to avoid
@@ -245,6 +248,37 @@ confirm history survives, test access from a phone, and check remaining
 Railway credit and network restrictions. Download a backup of the log. Trial
 or free-tier limits can stop the service; MQTT QoS 0 messages missed while
 it is offline will not be replayed.
+
+#### Separate 72-hour test chart
+
+Import `plant-72-hour-chart-flow.json` into a new tab in the Railway
+Node-RED editor; do not replace the existing dashboard or its history.
+The imported dashboard group references the existing Plant monitor page. If
+the editor marks the group as missing its page, edit the `72-hour test`
+group and select that existing page. In the **Plant monitor** tab, edit the
+existing link-out connected to **Plant telemetry** and add **72-hour telemetry
+input** to its targets, keeping its current targets selected. Use a full
+deploy so the test log is loaded.
+
+On the Plant monitor dashboard, **Start new 72-hour test** records its exact
+UTC start and end and clears only this new chart. An active test cannot be
+started again. The chart accepts received telemetry in the half-open interval
+`[start, end)`, and its points and test markers are appended to
+`/data/plant-72-hour-tests.jsonl`. After a Node-RED restart, the latest test
+and its points are restored from that file; starting another test after the
+end retains earlier records in the file but shows the latest test on the
+chart. The existing telemetry history remains untouched. Chart timestamps
+are Node-RED receipt times, not ESP32 sample times.
+
+Before the official run, test the flow in an isolated setup or with a
+separate test instance; clicking the button starts a real 72-hour window
+and it cannot be reset until that window ends. Check the status, new points,
+the volume file, and restart persistence. The test chart does not guarantee
+message receipt or record missed offline readings. `PUB` adds a manual
+reading, which the telemetry does not label separately; record its time if
+used during the test. On a file error, the chart reports an error and stops
+adding points until redeployed and successfully restored. The normal
+telemetry logger remains separate.
 
 #### Optional ntfy phone alerts
 
@@ -383,7 +417,7 @@ For a reliability test, set up a subscriber that stays connected and saves
 readings for the full test, such as a Node-RED flow writing to a database or
 file. Do not rely on an occasional live web-client check as a historical log.
 Record the device, calibration, interval, test start and end times, outages,
-reboots, and received messages. At a 20-minute interval, about 216 scheduled
+reboots, and received messages. At a 5-minute interval, about 864 scheduled
 attempts fit in 72 hours; exact counts depend on timing and connectivity.
 Separate test runs or a firmware change are needed to identify multiple
 devices' readings.

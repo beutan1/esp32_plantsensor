@@ -13,7 +13,7 @@ constexpr float MOISTURE_HYSTERESIS = 5.0f;
 
 constexpr uint32_t SENSOR_INTERVAL_MS = 60000;
 // Milliseconds between publish attempts.
-constexpr uint32_t PUBLISH_INTERVAL_MS = 60000;
+constexpr uint32_t PUBLISH_INTERVAL_MS = 300000;
 
 constexpr uint16_t MQTT_PORT = 8883;
 constexpr uint16_t MQTT_KEEPALIVE_S = 15;
